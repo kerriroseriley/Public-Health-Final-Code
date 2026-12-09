@@ -4,7 +4,7 @@
 # Output: Figures and Quarto Document typeset as a .pdf
 
 # Set the working directory
-setwd("~/Desktop/Current Classes/R/Final Project")
+setwd("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code")
 
 # Import Packages
 library(tidyverse)  # ggplot2, dplyr, readr, stringr
@@ -16,9 +16,9 @@ library(maps)       # state outlines
 library(scales)     # comma formatting
 
 # Load in all my datasets
-inpatient  <- read_csv("~/Desktop/Current Classes/R/Final Project/Data/Inpatient.csv")
-outpatient <- read_csv("~/Desktop/Current Classes/R/Final Project/Data/DAC_NationalDownloadableFile.csv")
-ruca       <- read_csv("~/Desktop/Current Classes/R/Final Project/Data/RUCA-codes-2020-zipcode.csv") %>%
+inpatient  <- read_csv("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code/Data/Inpatient.csv")
+outpatient <- read_csv("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code/Data/DAC_NationalDownloadableFile.csv")
+ruca       <- read_csv("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code/Data/RUCA-codes-2020-zipcode.csv") %>%
   mutate(zip5 = str_pad(as.character(ZIPCode), width = 5, side = "left", pad = "0")) %>%
   select(zip5, PrimaryRUCA)
 
