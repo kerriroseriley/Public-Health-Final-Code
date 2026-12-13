@@ -356,8 +356,124 @@ bar_irf_ruca <- inpatient_rural_urban %>%
 
 bar_irf_ruca
 
-# Certificate of Need Laws
 
+# Certificate of Need Laws (Rehabilitation - 2026 Status)
+con_raw <- read_excel("Data/CON_National_Panel_1964-2025 Version 1.0.xlsx", sheet = "CON Panel")
+
+con_rehab_2026 <- con_raw %>%
+  filter(year == 2025) %>%
+  mutate(
+    # Update 2025 baseline for 2026 legislation:
+    # NC repealed CON for inpatient rehab facilities/beds eff. Oct 1, 2026 (S.L. 2026-41 / SB 257)
+    rehab_con_2026 = if_else(State.Abr == "NC", 0, Rehab),
+    con_status = factor(
+      if_else(rehab_con_2026 == 1, "CON Required (22 States)", "No Rehab CON (28 States + DC)"),
+      levels = c("CON Required (22 States)", "No Rehab CON (28 States + DC)")
+    )
+  ) %>%
+  select(st = State.Abr, rehab_con_2026, con_status)
+
+states_map_con <- states_sf %>%
+  left_join(con_rehab_2026, by = "st") %>%
+  mutate(
+    # DC is not in the 50-state panel; assign to No Rehab CON for complete map coverage
+    con_status = replace_na(con_status, "No Rehab CON (28 States + DC)"),
+    rehab_con_2026 = replace_na(rehab_con_2026, 0)
+  )
+
+map_con_rehab <- ggplot(states_map_con) +
+  geom_sf(aes(fill = con_status),
+          color = "gray70",
+          linewidth = 0.25) +
+  geom_sf_text(
+    data = filter(states_map_con, !st %in% small_states),
+    aes(label = st),
+    color = "black",
+    size = 2.4,
+    fontface = "bold"
+  ) +
+  geom_text_repel(
+    data = filter(states_map_con, st %in% small_states),
+    aes(label = st, geometry = geometry),
+    stat = "sf_coordinates",
+    size = 2.1,
+    fontface = "bold",
+    color = "black",
+    min.segment.length = 0,
+    segment.size = 0.2,
+    box.padding = 0.15,
+    max.overlaps = Inf
+  ) +
+  scale_fill_manual(
+    values = c(
+      "CON Required (22 States)"      = "#b2182b",
+      "No Rehab CON (28 States + DC)" = "#f0f0f0"
+    ),
+    name = "2026 Regulatory Status"
+  ) +
+  labs(
+    title = "State Certificate of Need (CON) Laws for Rehabilitation (2026)",
+    subtitle = "22 states require CON approval for rehabilitation facilities/beds (reflects NC repeal effective Oct. 1, 2026)",
+    caption = "Sources: CON National Panel (1964–2025 v1.0) & 2026 State Session Laws (NC S.L. 2026-41)"
+  ) +
+  theme_void() +
+  theme(
+    plot.title = element_text(size = 12, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 9, hjust = 0.5),
+    plot.caption = element_text(size = 7.5, color = "gray40", hjust = 0.5),
+    plot.margin = margin(10, 10, 10, 10),
+    legend.position = "bottom",
+    legend.title = element_text(size = 9, face = "bold"),
+    legend.text = element_text(size = 8.5)
+  )
+
+map_con_rehab
+ggsave("Figures/fig6.png", plot = map_con_rehab, width = 8.5, height = 5.5, dpi = 300, bg = "white")
+
+
+
+# ==============================================================================
+# Two-Sample t-Tests: Rehabilitation CON Laws (2026 Status)
+# ==============================================================================
+
+# 1. Combine state-level metrics with 2026 CON status
+ttest_df <- pop_2025 %>%
+  left_join(con_rehab_2026, by = "st") %>%
+  mutate(rehab_con_2026 = replace_na(rehab_con_2026, 0)) %>%
+  left_join(inpatient_summary, by = c("st" = "State")) %>%
+  left_join(outpatient_rehab_summary, by = c("st" = "State")) %>%
+  left_join(readmission_summary, by = c("st" = "State")) %>%
+  mutate(
+    facility_count   = replace_na(facility_count, 0),
+    clinic_locations = replace_na(clinic_locations, 0),
+    irf_per_100k     = (facility_count / pop_2025) * 100000,
+    clinics_per_100k = (clinic_locations / pop_2025) * 100000
+  )
+
+# 2. Run Welch's two-sample t-tests (CON = 1 vs. No CON = 0)
+t_irf     <- t.test(irf_per_100k ~ rehab_con_2026, data = ttest_df)
+t_out     <- t.test(clinics_per_100k ~ rehab_con_2026, data = ttest_df)
+t_readm   <- t.test(mean_readm_rate ~ rehab_con_2026, data = ttest_df)
+
+# 3. Print full R t-test outputs
+t_irf
+t_out
+t_readm
+
+# 4. Clean summary table of t-test results
+ttest_summary <- tibble(
+  Outcome      = c("Inpatient Rehab Facilities per 100k",
+                   "Outpatient Rehab Clinics per 100k",
+                   "Mean Inpatient Readmission Rate (%)"),
+  Mean_No_CON  = c(t_irf$estimate[1], t_out$estimate[1], t_readm$estimate[1]),
+  Mean_CON     = c(t_irf$estimate[2], t_out$estimate[2], t_readm$estimate[2]),
+  t_statistic  = c(t_irf$statistic,   t_out$statistic,   t_readm$statistic),
+  df           = c(t_irf$parameter,   t_out$parameter,   t_readm$parameter),
+  p_value      = c(t_irf$p.value,     t_out$p.value,     t_readm$p.value),
+  Significant  = if_else(p_value < 0.05, "Yes (p < 0.05)", "No")
+)
+
+print(ttest_summary)
 
 
 
