@@ -356,11 +356,16 @@ bar_irf_ruca <- inpatient_rural_urban %>%
 
 bar_irf_ruca
 
+# Certificate of Need Laws
 
-# Save the figures
-ggsave("Figures/fig1.png", plot = map_inpatient, width = 6.5, height = 4.3, dpi = 300, bg = "white")
-ggsave("Figures/fig2.png", plot = map_outpatient, width = 6.5, height = 4.3, dpi = 300, bg = "white")
 
-ggsave("Figures/fig3.png", plot = map2, width = 6.5, height = 3.4, dpi = 300, bg = "white")
-ggsave("Figures/fig4.png", plot = bar_ruca, width = 6.5, height = 3.4, dpi = 300, bg = "white")
-ggsave("Figures/fig5.png", plot = bar_irf_ruca, width = 6.5, height = 3.2, dpi = 300, bg = "white")
+
+
+
+
+# Save the figures with taller aspect ratios so text never crowds
+ggsave("Figures/fig1.png", plot = map_inpatient,  width = 8.5, height = 5.5, dpi = 300, bg = "white")
+ggsave("Figures/fig2.png", plot = map_outpatient, width = 8.5, height = 5.5, dpi = 300, bg = "white")
+ggsave("Figures/fig3.png", plot = map2,           width = 8.5, height = 5.5, dpi = 300, bg = "white")
+ggsave("Figures/fig4.png", plot = bar_ruca,       width = 7.5, height = 5.2, dpi = 300, bg = "white")
+ggsave("Figures/fig5.png", plot = bar_irf_ruca,   width = 7.5, height = 5.2, dpi = 300, bg = "white")
