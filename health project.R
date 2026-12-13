@@ -1,4 +1,4 @@
-# Title: Final Project
+# Title: Public Health Sector Analysis
 # Author: Kerri Rose Riley
 # Purpose: Geographic and Urban/Rural Distribution of Inpatient and Outpatient Rehabilitation
 # Output: Figures and Quarto Document typeset as a .pdf
@@ -8,27 +8,56 @@ setwd("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code")
 
 # Import Packages
 library(tidyverse)  # ggplot2, dplyr, readr, stringr
+library(readxl)     # read_excel() for NST-EST2025-POP.xlsx
 library(socviz)     # states_sf
 library(sf)         # geom_sf()
 library(statebins)  # geom_statebins()
-library(ggrepel)    # geom_label_repel()
+library(ggrepel)    # geom_text_repel()
 library(maps)       # state outlines
 library(scales)     # comma formatting
 
-# Load in all my datasets
-inpatient  <- read_csv("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code/Data/Inpatient.csv")
-outpatient <- read_csv("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code/Data/DAC_NationalDownloadableFile.csv")
-ruca       <- read_csv("~/Desktop/Current Classes/Public Health (783)/Public Health Final Code/Data/RUCA-codes-2020-zipcode.csv") %>%
+# 1. Load all datasets (matching exact filenames in Data/)
+inpatient  <- read_csv("Data/Inpatient.csv")
+outpatient <- read_csv("Data/DAC_NationalDownloadableFile.csv")
+ruca       <- read_csv("Data/RUCA-codes-2020-zipcode.csv") %>%
   mutate(zip5 = str_pad(as.character(ZIPCode), width = 5, side = "left", pad = "0")) %>%
   select(zip5, PrimaryRUCA)
 
+# 2. Build summary tables and clean 2025 Census population (.xlsx)
+inpatient_summary <- inpatient %>%
+  group_by(State) %>%
+  summarize(
+    facility_count = n_distinct(`CMS Certification Number (CCN)`, na.rm = TRUE),
+    .groups = "drop"
+  )
 
-# Inpatient Rehabilitation Facilities (IRFs) Maps
+outpatient_rehab_summary <- outpatient %>%
+  filter(str_detect(
+    pri_spec,
+    regex("PHYSICAL THERAPIST|OCCUPATIONAL THERAPIST|SPEECH.?LANGUAGE PATHOLOGIST", ignore_case = TRUE)
+  )) %>%
+  group_by(State) %>%
+  summarize(
+    clinic_locations = n_distinct(adrs_id, na.rm = TRUE),
+    .groups = "drop"
+  )
 
+# Census NST-EST2025-POP.xlsx has 3 header rows and leading dots on state names (e.g. ".New York")
+pop_raw <- read_excel("Data/NST-EST2025-POP.xlsx", skip = 3)
+pop_2025 <- pop_raw %>%
+  rename(area_name = 1, pop_2025 = ncol(pop_raw)) %>%
+  mutate(
+    clean_name = str_remove(area_name, "^\\."),
+    st = if_else(clean_name == "District of Columbia", "DC", state.abb[match(clean_name, state.name)]),
+    pop_2025 = as.numeric(pop_2025)
+  ) %>%
+  filter(!is.na(st)) %>%
+  select(st, pop_2025)
 
+# Small Northeast states where centered labels overlap
+small_states <- c("CT", "DE", "DC", "MD", "MA", "NH", "NJ", "RI", "VT")
 
-# Inpatient Facilities (Color = per 100k residents | Label = Total Count)
-
+# Map 1A: Inpatient Facilities (Numbers only, sqrt color scale)
 states_map_inpatient_per_cap <- states_sf %>%
   left_join(inpatient_summary, by = c("st" = "State")) %>%
   left_join(pop_2025, by = "st") %>%
@@ -36,44 +65,60 @@ states_map_inpatient_per_cap <- states_sf %>%
 
 map_inpatient <- ggplot(states_map_inpatient_per_cap) +
   geom_sf(aes(fill = facilities_per_100k),
-          color = "white",
-          linewidth = 0.2) +
+          color = "gray70",
+          linewidth = 0.25) +
   geom_sf_text(
+    data = filter(states_map_inpatient_per_cap, !st %in% small_states),
     aes(
       label = comma(facility_count),
-      color = facilities_per_100k > (max(facilities_per_100k, na.rm = TRUE) / 2)
+      color = facilities_per_100k > 0.55
     ),
     size = 2.4,
     fontface = "bold",
     na.rm = TRUE,
     show.legend = FALSE
   ) +
+  geom_text_repel(
+    data = filter(states_map_inpatient_per_cap, st %in% small_states, !is.na(facility_count)),
+    aes(label = comma(facility_count), geometry = geometry),
+    stat = "sf_coordinates",
+    size = 2.1,
+    fontface = "bold",
+    color = "black",
+    min.segment.length = 0,
+    segment.size = 0.2,
+    box.padding = 0.15,
+    max.overlaps = Inf
+  ) +
   scale_color_manual(values = c("FALSE" = "black", "TRUE" = "white")) +
-  scale_fill_viridis_c(
-    option = "mako",
-    direction = -1,
+  scale_fill_gradient(
+    low = "white",
+    high = "#b2182b",
+    trans = "sqrt",
     na.value = "gray90",
     labels = label_number(accuracy = 0.01),
-    name = "Facilities per 100k Residents"
+    name = "Facilities per 100k"
   ) +
   labs(
     title = "CMS Inpatient Rehabilitation Facilities per 100,000 Residents",
-    subtitle = "Shading shows facilities per 100k residents (2025 Census); state labels show total certified facilities",
-    caption = "Sources: CMS Inpatient Rehabilitation Facility (IRF) Provider Data & U.S. Census Bureau (NST-EST2025-POP)"
+    subtitle = "Shading shows facilities per 100k residents (sqrt scale, 2025 Census);\nlabels show total certified facilities",
+    caption = "Sources: CMS IRF Provider Data & U.S. Census Bureau (NST-EST2025-POP)"
   ) +
   theme_void() +
   theme(
-    plot.title = element_text(size = 15, face = "bold"),
-    plot.subtitle = element_text(size = 10),
-    plot.caption = element_text(size = 8, color = "gray40"),
+    plot.title = element_text(size = 12, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 9, hjust = 0.5),
+    plot.caption = element_text(size = 7.5, color = "gray40", hjust = 0.5),
+    plot.margin = margin(10, 10, 10, 10),
     legend.position = "bottom",
-    legend.key.width = unit(1.5, "cm")
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    legend.key.width = unit(1.2, "cm")
   )
 
 map_inpatient
 
-# Outpatient Clinics (Color = per 100k residents | Label = Total Count)
-
+#  Outpatient Clinics (Numbers only, sqrt color scale)
 states_map_outpatient_per_cap <- states_sf %>%
   left_join(outpatient_rehab_summary, by = c("st" = "State")) %>%
   left_join(pop_2025, by = "st") %>%
@@ -81,46 +126,60 @@ states_map_outpatient_per_cap <- states_sf %>%
 
 map_outpatient <- ggplot(states_map_outpatient_per_cap) +
   geom_sf(aes(fill = clinics_per_100k),
-          color = "white",
-          linewidth = 0.2) +
+          color = "gray70",
+          linewidth = 0.25) +
   geom_sf_text(
+    data = filter(states_map_outpatient_per_cap, !st %in% small_states),
     aes(
       label = comma(clinic_locations),
-      color = clinics_per_100k > (max(clinics_per_100k, na.rm = TRUE) / 2)
+      color = clinics_per_100k > 20
     ),
-    size = 2.2,
+    size = 2.3,
     fontface = "bold",
     na.rm = TRUE,
     show.legend = FALSE
   ) +
+  geom_text_repel(
+    data = filter(states_map_outpatient_per_cap, st %in% small_states, !is.na(clinic_locations)),
+    aes(label = comma(clinic_locations), geometry = geometry),
+    stat = "sf_coordinates",
+    size = 2.1,
+    fontface = "bold",
+    color = "black",
+    min.segment.length = 0,
+    segment.size = 0.2,
+    box.padding = 0.15,
+    max.overlaps = Inf
+  ) +
   scale_color_manual(values = c("FALSE" = "black", "TRUE" = "white")) +
-  scale_fill_viridis_c(
-    option = "mako",
-    direction = -1,
+  scale_fill_gradient(
+    low = "white",
+    high = "#b2182b",
+    trans = "sqrt",
     na.value = "gray90",
     labels = comma,
-    name = "Clinics per 100k Residents"
+    name = "Clinics per 100k"
   ) +
   labs(
-    title = "CMS Outpatient Rehabilitation Clinic Locations per 100,000 Residents",
-    subtitle = "Shading shows clinics per 100k residents (2025 Census); state labels show total unique clinic locations",
-    caption = "Sources: CMS Doctors and Clinicians National Downloadable File & U.S. Census Bureau (NST-EST2025-POP)"
+    title = "CMS Outpatient Rehabilitation Clinics per 100,000 Residents",
+    subtitle = "Shading shows clinics per 100k residents (sqrt scale, 2025 Census);\nlabels show total unique clinic locations",
+    caption = "Sources: CMS Doctors and Clinicians File & U.S. Census Bureau (NST-EST2025-POP)"
   ) +
   theme_void() +
   theme(
-    plot.title = element_text(size = 15, face = "bold"),
-    plot.subtitle = element_text(size = 10),
-    plot.caption = element_text(size = 8, color = "gray40"),
+    plot.title = element_text(size = 12, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 9, hjust = 0.5),
+    plot.caption = element_text(size = 7.5, color = "gray40", hjust = 0.5),
+    plot.margin = margin(10, 10, 10, 10),
     legend.position = "bottom",
-    legend.key.width = unit(1.5, "cm")
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    legend.key.width = unit(1.2, "cm")
   )
 
 map_outpatient
 
-
-
-
-# Map 2: Inpatient Quality Measure (Unadjusted Readmission Rate by State)
+# 5. Inpatient Quality Measure (Unadjusted Readmission Rate by State with Rate Labels)
 readmission_summary <- inpatient %>%
   filter(`Measure Code` == "I_018_01_PPR_WI_OBS_RATE") %>%
   mutate(Score_num = as.numeric(Score)) %>%
@@ -131,33 +190,66 @@ readmission_summary <- inpatient %>%
 states_map_readm <- states_sf %>%
   left_join(readmission_summary, by = c("st" = "State"))
 
+# Midpoint threshold so text automatically turns white on darker red states
+readm_mid <- mean(range(states_map_readm$mean_readm_rate, na.rm = TRUE))
+
 map2 <- ggplot(states_map_readm) +
   geom_sf(aes(fill = mean_readm_rate),
-          color = "white",
-          linewidth = 0.2) +
-  scale_fill_viridis_c(
-    option = "mako",
-    direction = -1,
+          color = "gray70",
+          linewidth = 0.25) +
+  # Centered rate labels for larger states
+  geom_sf_text(
+    data = filter(states_map_readm, !st %in% small_states),
+    aes(
+      label = number(mean_readm_rate, accuracy = 0.1),
+      color = mean_readm_rate > readm_mid
+    ),
+    size = 2.3,
+    fontface = "bold",
+    na.rm = TRUE,
+    show.legend = FALSE
+  ) +
+  # Repelled rate labels for small Northeast states
+  geom_text_repel(
+    data = filter(states_map_readm, st %in% small_states, !is.na(mean_readm_rate)),
+    aes(label = number(mean_readm_rate, accuracy = 0.1), geometry = geometry),
+    stat = "sf_coordinates",
+    size = 2.1,
+    fontface = "bold",
+    color = "black",
+    min.segment.length = 0,
+    segment.size = 0.2,
+    box.padding = 0.15,
+    max.overlaps = Inf
+  ) +
+  scale_color_manual(values = c("FALSE" = "black", "TRUE" = "white")) +
+  scale_fill_gradient(
+    low = "white",
+    high = "#b2182b",
     na.value = "gray90",
+    labels = label_number(accuracy = 0.1),
     name = "Avg Readmission Rate (%)"
   ) +
   labs(
     title = "Average Inpatient Potentially Preventable Readmission Rate by State",
-    subtitle = "Lower rates indicate higher quality post-acute care transitions"
+    subtitle = "Lower rates (lighter shading) indicate higher quality post-acute care transitions;\nlabels show state mean readmission rate (%)",
+    caption = "Source: CMS Inpatient Rehabilitation Facility (IRF) Quality Reporting Program"
   ) +
   theme_void() +
   theme(
-    plot.title = element_text(size = 15, face = "bold"),
-    plot.subtitle = element_text(size = 10),
-    legend.position = "bottom"
+    plot.title = element_text(size = 12, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 9, hjust = 0.5),
+    plot.caption = element_text(size = 7.5, color = "gray40", hjust = 0.5),
+    plot.margin = margin(10, 10, 10, 10),
+    legend.position = "bottom",
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    legend.key.width = unit(1.2, "cm")
   )
 
 map2
 
-
-# Urban vs Rural Breakdown (Outpatient & Inpatient) 
-
-# Outpatient Urban vs. Rural Summary
+# 6. Outpatient Urban vs. Rural Summary
 outpatient_ruca <- outpatient %>%
   filter(str_detect(
     pri_spec,
@@ -190,7 +282,10 @@ bar_ruca <- state_rural_urban %>%
   geom_col() +
   coord_flip() +
   scale_fill_manual(
-    values = c("Urban (Metro)" = "#2b5c8f", "Rural (Non-Metro)" = "#68c3a3"),
+    values = c(
+      "Urban (Metro)"     = "#4A607A",
+      "Rural (Non-Metro)" = "#A7C4A0"
+    ),
     name = "Area Classification"
   ) +
   scale_y_continuous(labels = comma) +
@@ -203,13 +298,13 @@ bar_ruca <- state_rural_urban %>%
   ) +
   theme_minimal() +
   theme(
-    plot.title = element_text(size = 13, face = "bold"),
+    plot.title = element_text(size = 12, face = "bold"),
     legend.position = "bottom"
   )
 
 bar_ruca
 
-# Inpatient (IRF) Urban vs. Rural Summary
+# 7. Bar Chart 2: Inpatient (IRF) Urban vs. Rural Summary
 inpatient_ruca <- inpatient %>%
   distinct(`CMS Certification Number (CCN)`, State, `ZIP Code`) %>%
   mutate(zip5 = str_sub(str_pad(as.character(`ZIP Code`), width = 5, side = "left", pad = "0"), 1, 5)) %>%
@@ -239,7 +334,10 @@ bar_irf_ruca <- inpatient_rural_urban %>%
   geom_col() +
   coord_flip() +
   scale_fill_manual(
-    values = c("Urban (Metro)" = "#2b5c8f", "Rural (Non-Metro)" = "#68c3a3"),
+    values = c(
+      "Urban (Metro)"     = "#4A607A",
+      "Rural (Non-Metro)" = "#A7C4A0"
+    ),
     name = "Area Classification"
   ) +
   scale_y_continuous(labels = comma) +
@@ -252,9 +350,17 @@ bar_irf_ruca <- inpatient_rural_urban %>%
   ) +
   theme_minimal() +
   theme(
-    plot.title = element_text(size = 13, face = "bold"),
+    plot.title = element_text(size = 12, face = "bold"),
     legend.position = "bottom"
   )
 
 bar_irf_ruca
 
+
+# Save the figures
+ggsave("Figures/fig1.png", plot = map_inpatient, width = 6.5, height = 4.3, dpi = 300, bg = "white")
+ggsave("Figures/fig2.png", plot = map_outpatient, width = 6.5, height = 4.3, dpi = 300, bg = "white")
+
+ggsave("Figures/fig3.png", plot = map2, width = 6.5, height = 3.4, dpi = 300, bg = "white")
+ggsave("Figures/fig4.png", plot = bar_ruca, width = 6.5, height = 3.4, dpi = 300, bg = "white")
+ggsave("Figures/fig5.png", plot = bar_irf_ruca, width = 6.5, height = 3.2, dpi = 300, bg = "white")
